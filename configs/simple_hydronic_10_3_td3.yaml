@@ -1,0 +1,330 @@
+project:                                     # 项目路径设置
+  output_dir: "result"                       # 输出文件根目录；相对仓库根目录
+
+boptest:                                                       # BOPTEST 连接、重置和 API 设置
+  api_url: "http://127.0.0.1:8000"                             # BOPTEST Web API 地址
+  testcase_name: "multizone_office_simple_hydronic"            # 当前实验使用的 testcase
+  compose_dir: "D:/Code/projects/rl_project/project1-boptest"  # docker compose 所在目录
+  testcase_to_verify: "multizone_office_simple_hydronic"       # reset 后确认是否存在的 testcase
+  reset:                                     # BOPTEST 服务重置设置
+    post_reset_sleep_s: 10                   # reset_boptest_services 后额外等待秒数
+    ready_timeout_s: 120                     # reset 后再次等待 API ready 的超时时间
+    wait_api_default_timeout_s: 90           # wait_api_ready 默认超时时间
+    api_request_timeout_s: 5                 # 每次轮询 /testcases 的 HTTP 超时时间
+    api_poll_sleep_s: 3                      # API ready 轮询间隔秒数
+    initial_ready_timeout_s: 10              # reset 开始时快速检查 API ready 的超时时间
+    start_services_timeout_s: 240            # docker compose up 启动服务超时时间
+    start_services_sleep_s: 20               # 启动服务后等待稳定的秒数
+    redis_flush_timeout_s: 60                # Redis FLUSHALL 命令超时时间
+    docker_down_timeout_s: 180               # docker compose down 超时时间
+    hard_restart_timeout_s: 240              # Redis flush 失败后硬重启超时时间
+    hard_restart_sleep_s: 30                 # 硬重启后等待稳定的秒数
+    restart_services_timeout_s: 180          # restart redis/web/worker 超时时间
+    restart_services_sleep_s: 25             # restart 后等待稳定的秒数
+    post_reset_ready_timeout_s: 120          # reset 完成后等待 API ready 的超时时间
+    testcase_query_timeout_s: 10             # 查询 testcase 列表的超时时间
+    provision_timeout_s: 300                 # provision testcase 命令超时时间
+    provision_sleep_s: 10                    # provision 后等待稳定的秒数
+    default_command_timeout_s: 180           # run_cmd 默认命令超时时间
+    start_services_command: "docker compose up -d --no-build redis minio web worker"  # 启动 BOPTEST 服务命令
+    redis_flush_command: "docker compose exec -T redis redis-cli FLUSHALL"             # 清空 Redis 状态命令
+    docker_down_command: "docker compose down"                                        # 停止 compose 服务命令
+    restart_services_command: "docker compose restart redis web worker"               # 重启核心服务命令
+    provision_command: "docker compose run --rm provision"                            # provision testcase 命令
+  api:                                       # BOPTEST API wrapper 设置
+    request_timeout_s: 300                   # 普通 API 请求默认超时时间
+    wait_ready_timeout_s: 60                 # API ready 检查默认超时时间
+    select_retries: 1                        # 选择 testcase 的重试次数
+    select_timeout_s: 900                    # 选择 testcase 请求超时时间
+    select_retry_sleep_s: 5                  # 选择 testcase 失败后等待秒数
+    set_step_timeout_s: 120                  # 设置 BOPTEST step 请求超时时间
+    initialize_timeout_s: 300                # initialize testcase 请求超时时间
+    advance_timeout_s: 300                   # advance 仿真请求超时时间
+    inputs_timeout_s: 120                    # 查询 inputs metadata 请求超时时间
+
+episode:                                     # 仿真周期、控制步长和训练长度
+  start_time_s: 13046400                     # 开始时间秒数；151 * 86400，非闰年 6 月 1 日 00:00
+  end_time_s: 20995200                       # 结束时间秒数；243 * 86400，非闰年 9 月 1 日 00:00
+  warmup_period_s: 0                         # BOPTEST warmup 时间；0 表示不额外 warmup
+  boptest_step: 900                          # BOPTEST 仿真步长；900 秒 = 15 分钟
+  action_repeat: 4                           # 每个 RL action 保持的 BOPTEST step 数；4 个 step = 1 小时
+  n_train_episodes: 50                       # 兼容共享环境的默认训练 episode 数；TD3 实际训练长度由 td3.stages 控制
+  seed: 42                                   # stable-baselines3 随机种子
+
+reward:                                      # reward、舒适区间和占用时间表
+  mode: "tou_energy_occupied_comfort"        # TD3 使用与 SAC 相同的 reward：TOU cost + 能耗 + 有人/无人舒适惩罚
+  comfort_weight: 10.0                       # 旧版 reward 兼容字段；tou_energy_occupied_comfort 模式下不参与计算
+  energy_weight: 0.01                        # 总能耗惩罚权重，单位 $/kWh 等效
+  super_peak_energy_weight: 0.05             # 超高峰额外能耗惩罚权重，单位 $/kWh 等效
+  occupied_violation_flag_weight: 0.10       # 有人时任一区域越界的固定惩罚
+  occupied_hot_discomfort_weight: 8.0        # 有人时热不舒适平方惩罚权重
+  occupied_max_temp_weight: 3.0              # 有人时最高温超过硬阈值的平方惩罚权重
+  occupied_max_temp_threshold_c: 26.5        # 有人时最高温硬阈值，单位摄氏度
+  unoccupied_comfort_weight: 0.5             # 无人时弱舒适惩罚，避免极端漂移
+  occupied_bounds_c: [20.0, 26.0]            # 有人时舒适温度范围，单位摄氏度 [下界, 上界]
+  unoccupied_bounds_c: [18.0, 30.0]          # 无人时舒适温度范围，单位摄氏度 [下界, 上界]
+  occupied_days: [0, 1, 2, 3, 4]             # 有人日；0-4 表示周一到周五
+  occupied_start_hour: 7.0                   # 有人开始小时；7.0 表示 07:00
+  occupied_end_hour: 19.0                    # 有人结束小时；左闭右开，不包含 19:00
+  future_price_horizons_h: [1, 3, 6]         # observation 中未来电价展望窗口，单位小时
+  max_search_h: 168                          # 搜索距离下一次有人时间的最大小时数
+
+pricing:                                     # TOU 分时电价设置
+  max_price: 0.12727                         # 最大电价；用于 observation 电价归一化
+  periods:                                   # 电价时段定义；代码按 super_peak -> peak -> off_peak 判断
+    super_peak:                              # 超高峰电价时段
+      ranges:                                # 超高峰时间范围，单位小时，左闭右开
+        - [14.0, 19.0]                       # 14:00 到 19:00，不包含 19:00
+      price: 0.12727                         # 超高峰电价，单位 $/kWh
+    peak:                                    # 高峰电价时段
+      ranges:                                # 高峰时间范围，单位小时，左闭右开
+        - [6.0, 14.0]                        # 06:00 到 14:00，不包含 14:00
+        - [19.0, 22.0]                       # 19:00 到 22:00，不包含 22:00
+      price: 0.02868                         # 高峰电价，单位 $/kWh
+    off_peak:                                # 低谷电价时段；不在其他时段内即为低谷
+      price: 0.01584                         # 低谷电价，单位 $/kWh
+
+td3:                                         # TD3 10-3 staged training 设置
+  title: "10-3 TD3 staged training: 10 + 10 + 50 episodes"
+  final_message: "10-3 TD3 staged training finished."
+  reward_message: "SAC-style reward = -TOU cost - energy penalties - occupied/unoccupied comfort penalties"
+  comfort_weight_message: "Stage comfort_weight values are ignored by tou_energy_occupied_comfort reward mode"
+  metadata_note: "TD3 staged training uses SAC-style reward with TOU cost, energy, and comfort penalties"
+  policy: "MlpPolicy"
+  print_system_info: false
+  hyperparameters:
+    buffer_size: 150000
+    learning_starts: 1000
+    batch_size: 256
+    train_freq: [1, "step"]
+    gradient_steps: 1
+    gamma: 0.995
+    tau: 0.005
+    policy_delay: 2
+    target_policy_noise: 0.2
+    target_noise_clip: 0.5
+    verbose: 1
+  output:
+    run_id_format: "%Y%m%d_%H%M%S"
+    checkpoint_dir: "checkpoints"
+    eval_dir: "eval"
+    all_train_log: "simple_hydronic_10_3_tou_td3_70ep_all_train_episodes.csv"
+    eval_summary: "simple_hydronic_10_3_td3_70ep_eval_summary.csv"
+    eval_detail_template: "{candidate_name}_eval_detail.csv"
+    checkpoint_model_template: "simple_hydronic_{stage_key}_td3_checkpoint_ep{episode:03d}.zip"
+    checkpoint_log_template: "simple_hydronic_{stage_key}_td3_checkpoint_ep{episode:03d}_episodes.csv"
+  stages:
+    - key: "10_3A"
+      label: "10-3A"
+      metadata_stage_name: "10-3A_cw5_10ep"
+      env_algo_name: "TD3_10_3A_train"
+      episodes: 10
+      comfort_weight_stage: 5.0
+      learning_rate: 0.0003
+      action_noise_sigma: 0.10
+      reset_num_timesteps: true
+      model_file: "simple_hydronic_10_3A_tou_td3_cw5_10ep_model.zip"
+      train_log_file: "simple_hydronic_10_3A_tou_td3_cw5_10ep_train_episodes.csv"
+      checkpoint:
+        enabled: false
+    - key: "10_3B"
+      label: "10-3B"
+      metadata_stage_name: "10-3B_cw10_10ep"
+      env_algo_name: "TD3_10_3B_train"
+      episodes: 10
+      comfort_weight_stage: 10.0
+      learning_rate: 0.0001
+      action_noise_sigma: 0.05
+      reset_num_timesteps: false
+      model_file: "simple_hydronic_10_3B_tou_td3_cw10_20ep_model.zip"
+      train_log_file: "simple_hydronic_10_3B_tou_td3_cw10_20ep_train_episodes.csv"
+      checkpoint:
+        enabled: false
+    - key: "10_3C"
+      label: "10-3C"
+      metadata_stage_name: "10-3C_cw10_50ep"
+      env_algo_name: "TD3_10_3C_train"
+      episodes: 50
+      comfort_weight_stage: 10.0
+      learning_rate: 0.0001
+      action_noise_sigma: 0.05
+      reset_num_timesteps: false
+      model_file: "simple_hydronic_10_3C_tou_td3_cw10_70ep_final_model.zip"
+      train_log_file: "simple_hydronic_10_3C_tou_td3_cw10_70ep_train_episodes.csv"
+      checkpoint:
+        enabled: true
+        save_every_episodes: 10
+  evaluation:
+    enabled: true
+    include_stage_models: true
+    include_checkpoints: true
+    include_final_model: true
+    stage_candidate_name_template: "TD3_{stage_key}_cw{comfort_weight_stage:g}_ep{stage_episodes:03d}_total{cumulative_episodes:03d}"
+    checkpoint_candidate_name_template: "TD3_{stage_key}_ckpt_ep{checkpoint_episode:03d}_total{cumulative_episodes:03d}"
+    final_candidate_name_template: "TD3_10_3_final_total{cumulative_episodes:03d}"
+  reporting:
+    summary_first_columns:
+      - "model_name"
+      - "cumulative_td3_episode"
+      - "comfort_weight_stage"
+      - "tou_total_cost"
+      - "total_energy_kWh"
+      - "avg_effective_price"
+      - "off_peak_energy_kWh"
+      - "peak_energy_kWh"
+      - "super_peak_energy_kWh"
+      - "off_peak_cost"
+      - "peak_cost"
+      - "super_peak_cost"
+      - "total_comfort_violation_K2"
+      - "comfort_violation_hours"
+      - "occupied_violation_hours"
+      - "occupied_max_zone_temp_C"
+      - "unoccupied_violation_hours"
+      - "unoccupied_max_zone_temp_C"
+      - "mean_mechanical_cooling_on"
+      - "mean_fan_ratio"
+      - "mean_tzmax_c"
+      - "mean_tprocoo_c"
+      - "model_path"
+      - "detail_path"
+    show_columns:
+      - "model_name"
+      - "cumulative_td3_episode"
+      - "tou_total_cost"
+      - "total_energy_kWh"
+      - "super_peak_energy_kWh"
+      - "occupied_violation_hours"
+      - "occupied_max_zone_temp_C"
+      - "unoccupied_max_zone_temp_C"
+      - "mean_mechanical_cooling_on"
+      - "mean_fan_ratio"
+      - "mean_tzmax_c"
+      - "mean_tprocoo_c"
+    sort_by: "tou_total_cost"
+    tail_training_episodes: 10
+
+action_mapping:                              # RL action 到 BOPTEST 控制量的映射
+  action_low: -1.0                           # RL action 空间下界
+  action_high: 1.0                           # RL action 空间上界
+  mechanical_threshold: 0.5                  # 机械制冷开关阈值；映射到 0-1 后大于等于该值则开启
+  fan_deadband: 0.05                         # 风机死区；低于该比例时强制设为 0
+  tzmax_min_c: 24.0                          # zone cooling upper setpoint 最小值，单位摄氏度
+  tzmax_max_c: 30.0                          # zone cooling upper setpoint 最大值，单位摄氏度
+  tprocoo_min_c: 8.0                         # cooling production/supply setpoint 最小值，单位摄氏度
+  tprocoo_max_c: 20.0                        # cooling production/supply setpoint 最大值，单位摄氏度
+  heating_relax_nz_c: 15.0                   # 北区 heating lower setpoint 放宽值，单位摄氏度
+  heating_relax_sz_c: 10.0                   # 南区 heating lower setpoint 放宽值，单位摄氏度
+  heating_off_setpoint_c: 20.0               # 供热相关 setpoint，用于夏季实验中基本关闭供热
+  ahu_supply_mech_cooling_c: 16.0            # 机械制冷开启时 AHU supply air setpoint，单位摄氏度
+  ahu_supply_free_cooling_c: 25.0            # fan-only/free-cooling 时 AHU supply air setpoint，单位摄氏度
+
+observation:                                 # observation 特征归一化和裁剪设置
+  zone_temp_center_c: 24.0                   # 区域温度归一化中心；obs = (zone_temp - center) / scale
+  zone_temp_scale_c: 10.0                    # 区域温度归一化尺度
+  outdoor_temp_center_c: 20.0                # 室外温度归一化中心
+  outdoor_temp_scale_c: 20.0                 # 室外温度归一化尺度
+  solar_scale: 1000.0                        # 太阳辐射归一化尺度；obs = solar / solar_scale
+  time_to_next_occupied_clip_h: 24.0         # 距离下一次有人时间的截断和归一化尺度，单位小时
+  nan_value: 0.0                             # observation 中 NaN 替换值
+  posinf_value: 5.0                          # observation 中正无穷替换值
+  neginf_value: -5.0                         # observation 中负无穷替换值
+  clip_low: -5.0                             # observation 最终裁剪下界
+  clip_high: 5.0                             # observation 最终裁剪上界
+  shape: 17                                  # observation 向量维度
+
+reporting:                                   # 控制台打印和最终 summary 展示设置
+  eval_progress_interval: 240                # evaluation 每隔多少个 RL step 打印一次进度
+  display_width: 360                         # pandas 打印表格时的显示宽度
+  show_columns:                              # 最终 comparison 表格打印的列名列表
+    - "algo"                                 # 算法标签
+    - "tou_total_cost"                       # 总 TOU 电费
+    - "total_energy_kWh"                     # 总能耗，单位 kWh
+    - "avg_effective_price"                  # 平均有效电价 = 总电费 / 总能耗
+    - "off_peak_energy_kWh"                  # 低谷能耗
+    - "peak_energy_kWh"                      # 高峰能耗
+    - "super_peak_energy_kWh"                # 超高峰能耗
+    - "off_peak_cost"                        # 低谷电费
+    - "peak_cost"                            # 高峰电费
+    - "super_peak_cost"                      # 超高峰电费
+    - "total_comfort_violation_K2"           # 总舒适度违规量，单位 K^2 累计
+    - "comfort_violation_hours"              # 有舒适度违规的总小时数
+    - "occupied_violation_hours"             # 有人时段违规小时数
+    - "occupied_max_zone_temp_C"             # 有人时段最高区域温度
+    - "unoccupied_violation_hours"           # 无人时段违规小时数
+    - "unoccupied_max_zone_temp_C"           # 无人时段最高区域温度
+    - "mean_mechanical_cooling_on"           # 机械制冷开启比例均值
+    - "mean_fan_ratio"                       # 风机比例均值
+    - "mean_tzmax_c"                         # zone cooling upper setpoint 均值                                      
+    - "mean_tprocoo_c"                       # cooling supply/production setpoint 均值
+
+boptest_keys:                                # BOPTEST 变量名；必须和 testcase 元数据一致
+  zone_nz_key: "structure_reaTZonNz_y"       # 北区 zone temperature 输出 key
+  zone_sz_key: "structure_reaTZonSz_y"       # 南区 zone temperature 输出 key
+  weather_temp_key: "weaSta_reaWeaTDryBul_y" # 室外干球温度输出 key
+  solar_key: "weaSta_reaWeaHGloHor_y"        # 水平总太阳辐射输出 key
+  cooling_power_keys:                        # 制冷相关功率输出 key，用于 cooling_power_W
+    - "heating_cooling_reaPProCoo_y"         # 制冷 production 功率
+    - "heating_cooling_reaPPumProCoo_y"      # 制冷 production pump 功率
+    - "heating_cooling_reaPFcuNz_y"          # 北区 FCU 制冷功率
+    - "heating_cooling_reaPFcuSz_y"          # 南区 FCU 制冷功率
+    - "heating_cooling_reaPPumAhuCooNz_y"    # 北区 AHU 制冷泵功率
+    - "heating_cooling_reaPPumAhuCooSz_y"    # 南区 AHU 制冷泵功率
+    - "heating_cooling_reaPPumEmiCooNz_y"    # 北区 emission 制冷泵功率
+    - "heating_cooling_reaPPumEmiCooSz_y"    # 南区 emission 制冷泵功率
+  heating_power_keys:                        # 供热相关功率输出 key，用于 heating_power_W
+    - "heating_cooling_reaPProHea_y"         # 供热 production 功率
+    - "heating_cooling_reaPPumProHea_y"      # 供热 production pump 功率
+    - "heating_cooling_reaPPumAhuHeaNz_y"    # 北区 AHU 供热泵功率
+    - "heating_cooling_reaPPumAhuHeaSz_y"    # 南区 AHU 供热泵功率
+    - "heating_cooling_reaPPumEmiHeaNz_y"    # 北区 emission 供热泵功率
+    - "heating_cooling_reaPPumEmiHeaSz_y"    # 南区 emission 供热泵功率
+  fan_power_keys:                            # AHU 风机功率输出 key，用于 fan_power_W
+    - "ventilation_reaPAhuSupNz_y"           # 北区 AHU supply fan 功率
+    - "ventilation_reaPAhuSupSz_y"           # 南区 AHU supply fan 功率
+    - "ventilation_reaPAhuRetNz_y"           # 北区 AHU return fan 功率
+    - "ventilation_reaPAhuRetSz_y"           # 南区 AHU return fan 功率
+  ahu_fan_keys:                              # AHU supply/return fan 控制输入 key，由 fan_ratio 控制
+    - "bms_ovePrfAhuSupNz_u"                 # 北区 AHU supply fan 控制
+    - "bms_ovePrfAhuSupSz_u"                 # 南区 AHU supply fan 控制
+    - "bms_ovePrfAhuRetNz_u"                 # 北区 AHU return fan 控制
+    - "bms_ovePrfAhuRetSz_u"                 # 南区 AHU return fan 控制
+  cooling_operation_keys:                    # 制冷设备和制冷阀门控制 key，由 mechanical_cooling_on 控制
+    - "bms_ovePrfProCoo_u"                   # 制冷 production 开关
+    - "bms_ovePrfAhuCooNz_u"                 # 北区 AHU 制冷开关
+    - "bms_ovePrfAhuCooSz_u"                 # 南区 AHU 制冷开关
+    - "bms_ovePrfEmiCooNz_u"                 # 北区 emission 制冷开关
+    - "bms_ovePrfEmiCooSz_u"                 # 南区 emission 制冷开关
+    - "bms_oveValPosAhuCooNz_u"              # 北区 AHU 制冷阀门
+    - "bms_oveValPosAhuCooSz_u"              # 南区 AHU 制冷阀门
+    - "bms_oveValPosEmiCooNz_u"              # 北区 emission 制冷阀门
+    - "bms_oveValPosEmiCooSz_u"              # 南区 emission 制冷阀门
+  heating_off_keys:                          # 供热设备和供热阀门控制 key，夏季实验中统一设为 0
+    - "bms_ovePrfProHea_u"                   # 供热 production 开关
+    - "bms_ovePrfAhuHeaNz_u"                 # 北区 AHU 供热开关
+    - "bms_ovePrfAhuHeaSz_u"                 # 南区 AHU 供热开关
+    - "bms_ovePrfEmiHeaNz_u"                 # 北区 emission 供热开关
+    - "bms_ovePrfEmiHeaSz_u"                 # 南区 emission 供热开关
+    - "bms_oveValPosAhuHeaNz_u"              # 北区 AHU 供热阀门
+    - "bms_oveValPosAhuHeaSz_u"              # 南区 AHU 供热阀门
+    - "bms_oveValPosEmiHeaNz_u"              # 北区 emission 供热阀门
+    - "bms_oveValPosEmiHeaSz_u"              # 南区 emission 供热阀门
+  inputs:                                    # 单个控制输入 key；代码会自动设置对应 *_activate
+    tzmax_nz: "bms_oveTZonSetMaxNz_u"        # 北区 zone cooling upper setpoint
+    tzmax_sz: "bms_oveTZonSetMaxSz_u"        # 南区 zone cooling upper setpoint
+    tzmin_nz: "bms_oveTZonSetMinNz_u"        # 北区 zone heating lower setpoint
+    tzmin_sz: "bms_oveTZonSetMinSz_u"        # 南区 zone heating lower setpoint
+    tpro_coo: "bms_oveTProCoo_u"             # 制冷 production setpoint
+    tpro_hea: "bms_oveTProHea_u"             # 供热 production setpoint
+    tsup_ahu_coo_nz: "bms_oveTSupAhuCooNz_u" # 北区 AHU cooling supply temperature setpoint
+    tsup_ahu_coo_sz: "bms_oveTSupAhuCooSz_u" # 南区 AHU cooling supply temperature setpoint
+    tsup_emi_coo_nz: "bms_oveTSupEmiCooNz_u" # 北区 emission cooling supply temperature setpoint
+    tsup_emi_coo_sz: "bms_oveTSupEmiCooSz_u" # 南区 emission cooling supply temperature setpoint
+    tsup_ahu_hea_nz: "bms_oveTSupAhuHeaNz_u" # 北区 AHU heating supply temperature setpoint
+    tsup_ahu_hea_sz: "bms_oveTSupAhuHeaSz_u" # 南区 AHU heating supply temperature setpoint
+    tsup_emi_hea_nz: "bms_oveTSupEmiHeaNz_u" # 北区 emission heating supply temperature setpoint
+    tsup_emi_hea_sz: "bms_oveTSupEmiHeaSz_u" # 南区 emission heating supply temperature setpoint
+    tsup_ahu_nz: "bms_oveTSupAhuNz_u"        # 北区 AHU supply air temperature setpoint
+    tsup_ahu_sz: "bms_oveTSupAhuSz_u"        # 南区 AHU supply air temperature setpoint
+    bypass_nz: "bms_oveByPassNz_u"           # 北区 bypass 控制 key
+    bypass_sz: "bms_oveByPassSz_u"           # 南区 bypass 控制 key

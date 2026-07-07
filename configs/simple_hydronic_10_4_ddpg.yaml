@@ -1,0 +1,332 @@
+project:
+  output_dir: "result"
+
+boptest:
+  api_url: "http://127.0.0.1:8000"
+  testcase_name: "multizone_office_simple_hydronic"
+  compose_dir: "D:/Code/projects/rl_project/project1-boptest"
+  testcase_to_verify: "multizone_office_simple_hydronic"
+  reset:
+    post_reset_sleep_s: 10
+    ready_timeout_s: 120
+    wait_api_default_timeout_s: 90
+    api_request_timeout_s: 5
+    api_poll_sleep_s: 3
+    initial_ready_timeout_s: 10
+    start_services_timeout_s: 240
+    start_services_sleep_s: 20
+    redis_flush_timeout_s: 60
+    docker_down_timeout_s: 180
+    hard_restart_timeout_s: 240
+    hard_restart_sleep_s: 30
+    restart_services_timeout_s: 180
+    restart_services_sleep_s: 25
+    post_reset_ready_timeout_s: 120
+    testcase_query_timeout_s: 10
+    provision_timeout_s: 300
+    provision_sleep_s: 10
+    default_command_timeout_s: 180
+    start_services_command: "docker compose up -d --no-build redis minio web worker"
+    redis_flush_command: "docker compose exec -T redis redis-cli FLUSHALL"
+    docker_down_command: "docker compose down"
+    restart_services_command: "docker compose restart redis web worker"
+    provision_command: "docker compose run --rm provision"
+  api:
+    request_timeout_s: 300
+    wait_ready_timeout_s: 60
+    select_retries: 1
+    select_timeout_s: 900
+    select_retry_sleep_s: 5
+    set_step_timeout_s: 120
+    initialize_timeout_s: 300
+    advance_timeout_s: 300
+    inputs_timeout_s: 120
+
+episode:
+  start_time_s: 13046400
+  end_time_s: 20995200
+  warmup_period_s: 0
+  boptest_step: 900
+  action_repeat: 4
+  n_train_episodes: 50
+  seed: 42
+
+reward:
+  mode: "tou_asym_comfort_superpeak"
+  comfort_weight: 10.0
+  energy_weight: 0.01
+  super_peak_energy_weight: 0.05
+  occupied_violation_flag_weight: 2.5
+  occupied_hot_discomfort_weight: 8.0
+  occupied_max_temp_weight: 6.0
+  occupied_max_temp_threshold_c: 26.5
+  unoccupied_comfort_weight: 0.5
+  lambda_c: 6.0
+  lambda_sp: 0.25
+  cost_ref: 1.0
+  energy_ref: 1.0
+  comfort_ref: 1.0
+  occupied_bounds_c: [20.0, 26.0]
+  unoccupied_bounds_c: [18.0, 30.0]
+  occupied_days: [0, 1, 2, 3, 4]
+  occupied_start_hour: 7.0
+  occupied_end_hour: 19.0
+  future_price_horizons_h: [1, 3, 6]
+  max_search_h: 168
+
+pricing:
+  max_price: 0.12727
+  periods:
+    super_peak:
+      ranges:
+        - [14.0, 19.0]
+      price: 0.12727
+    peak:
+      ranges:
+        - [6.0, 14.0]
+        - [19.0, 22.0]
+      price: 0.02868
+    off_peak:
+      price: 0.01584
+
+ddpg:
+  title: "10-4 DDPG staged training: 10 + 10 + 50 episodes"
+  final_message: "10-4 DDPG staged training finished."
+  reward_message: "Asymmetric comfort super-peak reward = -cost_norm - lambda_c * comfort_asym_norm - lambda_sp * super_peak * energy_norm"
+  comfort_weight_message: "Stage comfort_weight values are ignored by tou_asym_comfort_superpeak reward mode"
+  metadata_note: "DDPG staged training: asymmetric comfort reward with normalized TOU cost and explicit super-peak energy penalty"
+  policy: "MlpPolicy"
+  print_system_info: false
+  hyperparameters:
+    buffer_size: 150000
+    learning_starts: 1000
+    batch_size: 256
+    train_freq: [1, "step"]
+    gradient_steps: 1
+    gamma: 0.995
+    tau: 0.005
+    verbose: 1
+  output:
+    run_id_format: "%Y%m%d_%H%M%S"
+    checkpoint_dir: "checkpoints_10_4_ddpg_70ep"
+    eval_dir: "eval_10_4_ddpg_70ep"
+    all_train_log: "simple_hydronic_10_4_tou_ddpg_70ep_all_train_episodes.csv"
+    eval_summary: "simple_hydronic_10_4_ddpg_70ep_eval_summary.csv"
+    eval_detail_template: "{candidate_name}_eval_detail.csv"
+    checkpoint_model_template: "simple_hydronic_{stage_key}_ddpg_checkpoint_ep{episode:03d}.zip"
+    checkpoint_log_template: "simple_hydronic_{stage_key}_ddpg_checkpoint_ep{episode:03d}_episodes.csv"
+  stages:
+    - key: "10_4A"
+      label: "10-4A"
+      metadata_stage_name: "10-4A_cw5_10ep"
+      env_algo_name: "DDPG_10_4A_train"
+      episodes: 10
+      comfort_weight_stage: 5.0
+      learning_rate: 0.0003
+      action_noise_sigma: 0.10
+      reset_num_timesteps: true
+      model_file: "simple_hydronic_10_4A_tou_ddpg_cw5_10ep_model.zip"
+      train_log_file: "simple_hydronic_10_4A_tou_ddpg_cw5_10ep_train_episodes.csv"
+      checkpoint:
+        enabled: false
+    - key: "10_4B"
+      label: "10-4B"
+      metadata_stage_name: "10-4B_cw10_10ep"
+      env_algo_name: "DDPG_10_4B_train"
+      episodes: 10
+      comfort_weight_stage: 10.0
+      learning_rate: 0.0001
+      action_noise_sigma: 0.05
+      reset_num_timesteps: false
+      model_file: "simple_hydronic_10_4B_tou_ddpg_cw10_20ep_model.zip"
+      train_log_file: "simple_hydronic_10_4B_tou_ddpg_cw10_20ep_train_episodes.csv"
+      checkpoint:
+        enabled: false
+    - key: "10_4C"
+      label: "10-4C"
+      metadata_stage_name: "10-4C_cw10_50ep"
+      env_algo_name: "DDPG_10_4C_train"
+      episodes: 50
+      comfort_weight_stage: 10.0
+      learning_rate: 0.0001
+      action_noise_sigma: 0.05
+      reset_num_timesteps: false
+      model_file: "simple_hydronic_10_4C_tou_ddpg_cw10_70ep_final_model.zip"
+      train_log_file: "simple_hydronic_10_4C_tou_ddpg_cw10_70ep_train_episodes.csv"
+      checkpoint:
+        enabled: true
+        save_every_episodes: 10
+  evaluation:
+    enabled: true
+    include_stage_models: true
+    include_checkpoints: true
+    include_final_model: true
+    stage_candidate_name_template: "DDPG_{stage_key}_cw{comfort_weight_stage:g}_ep{stage_episodes:03d}_total{cumulative_episodes:03d}"
+    checkpoint_candidate_name_template: "DDPG_{stage_key}_ckpt_ep{checkpoint_episode:03d}_total{cumulative_episodes:03d}"
+    final_candidate_name_template: "DDPG_10_4_final_total{cumulative_episodes:03d}"
+  reporting:
+    summary_first_columns:
+      - "model_name"
+      - "cumulative_ddpg_episode"
+      - "comfort_weight_stage"
+      - "tou_total_cost"
+      - "total_energy_kWh"
+      - "avg_effective_price"
+      - "off_peak_energy_kWh"
+      - "peak_energy_kWh"
+      - "super_peak_energy_kWh"
+      - "off_peak_cost"
+      - "peak_cost"
+      - "super_peak_cost"
+      - "total_comfort_violation_K2"
+      - "comfort_violation_hours"
+      - "occupied_violation_hours"
+      - "occupied_max_zone_temp_C"
+      - "unoccupied_violation_hours"
+      - "unoccupied_max_zone_temp_C"
+      - "mean_mechanical_cooling_on"
+      - "mean_fan_ratio"
+      - "mean_tzmax_c"
+      - "mean_tprocoo_c"
+      - "model_path"
+      - "detail_path"
+    show_columns:
+      - "model_name"
+      - "cumulative_ddpg_episode"
+      - "tou_total_cost"
+      - "total_energy_kWh"
+      - "super_peak_energy_kWh"
+      - "occupied_violation_hours"
+      - "occupied_max_zone_temp_C"
+      - "unoccupied_max_zone_temp_C"
+      - "mean_mechanical_cooling_on"
+      - "mean_fan_ratio"
+      - "mean_tzmax_c"
+      - "mean_tprocoo_c"
+    sort_by: "tou_total_cost"
+    tail_training_episodes: 10
+
+action_mapping:
+  action_low: -1.0
+  action_high: 1.0
+  mechanical_threshold: 0.5
+  fan_deadband: 0.05
+  tzmax_min_c: 24.0
+  tzmax_max_c: 30.0
+  tprocoo_min_c: 8.0
+  tprocoo_max_c: 20.0
+  heating_relax_nz_c: 15.0
+  heating_relax_sz_c: 10.0
+  heating_off_setpoint_c: 20.0
+  ahu_supply_mech_cooling_c: 16.0
+  ahu_supply_free_cooling_c: 25.0
+
+observation:
+  zone_temp_center_c: 24.0
+  zone_temp_scale_c: 10.0
+  outdoor_temp_center_c: 20.0
+  outdoor_temp_scale_c: 20.0
+  solar_scale: 1000.0
+  time_to_next_occupied_clip_h: 24.0
+  nan_value: 0.0
+  posinf_value: 5.0
+  neginf_value: -5.0
+  clip_low: -5.0
+  clip_high: 5.0
+  shape: 17
+
+reporting:
+  eval_progress_interval: 240
+  display_width: 360
+  show_columns:
+    - "algo"
+    - "tou_total_cost"
+    - "total_energy_kWh"
+    - "avg_effective_price"
+    - "off_peak_energy_kWh"
+    - "peak_energy_kWh"
+    - "super_peak_energy_kWh"
+    - "off_peak_cost"
+    - "peak_cost"
+    - "super_peak_cost"
+    - "total_comfort_violation_K2"
+    - "comfort_violation_hours"
+    - "occupied_violation_hours"
+    - "occupied_max_zone_temp_C"
+    - "unoccupied_violation_hours"
+    - "unoccupied_max_zone_temp_C"
+    - "mean_mechanical_cooling_on"
+    - "mean_fan_ratio"
+    - "mean_tzmax_c"
+    - "mean_tprocoo_c"
+
+boptest_keys:
+  zone_nz_key: "structure_reaTZonNz_y"
+  zone_sz_key: "structure_reaTZonSz_y"
+  weather_temp_key: "weaSta_reaWeaTDryBul_y"
+  solar_key: "weaSta_reaWeaHGloHor_y"
+  cooling_power_keys:
+    - "heating_cooling_reaPProCoo_y"
+    - "heating_cooling_reaPPumProCoo_y"
+    - "heating_cooling_reaPFcuNz_y"
+    - "heating_cooling_reaPFcuSz_y"
+    - "heating_cooling_reaPPumAhuCooNz_y"
+    - "heating_cooling_reaPPumAhuCooSz_y"
+    - "heating_cooling_reaPPumEmiCooNz_y"
+    - "heating_cooling_reaPPumEmiCooSz_y"
+  heating_power_keys:
+    - "heating_cooling_reaPProHea_y"
+    - "heating_cooling_reaPPumProHea_y"
+    - "heating_cooling_reaPPumAhuHeaNz_y"
+    - "heating_cooling_reaPPumAhuHeaSz_y"
+    - "heating_cooling_reaPPumEmiHeaNz_y"
+    - "heating_cooling_reaPPumEmiHeaSz_y"
+  fan_power_keys:
+    - "ventilation_reaPAhuSupNz_y"
+    - "ventilation_reaPAhuSupSz_y"
+    - "ventilation_reaPAhuRetNz_y"
+    - "ventilation_reaPAhuRetSz_y"
+  ahu_fan_keys:
+    - "bms_ovePrfAhuSupNz_u"
+    - "bms_ovePrfAhuSupSz_u"
+    - "bms_ovePrfAhuRetNz_u"
+    - "bms_ovePrfAhuRetSz_u"
+  cooling_operation_keys:
+    - "bms_ovePrfProCoo_u"
+    - "bms_ovePrfAhuCooNz_u"
+    - "bms_ovePrfAhuCooSz_u"
+    - "bms_ovePrfEmiCooNz_u"
+    - "bms_ovePrfEmiCooSz_u"
+    - "bms_oveValPosAhuCooNz_u"
+    - "bms_oveValPosAhuCooSz_u"
+    - "bms_oveValPosEmiCooNz_u"
+    - "bms_oveValPosEmiCooSz_u"
+  heating_off_keys:
+    - "bms_ovePrfProHea_u"
+    - "bms_ovePrfAhuHeaNz_u"
+    - "bms_ovePrfAhuHeaSz_u"
+    - "bms_ovePrfEmiHeaNz_u"
+    - "bms_ovePrfEmiHeaSz_u"
+    - "bms_oveValPosAhuHeaNz_u"
+    - "bms_oveValPosAhuHeaSz_u"
+    - "bms_oveValPosEmiHeaNz_u"
+    - "bms_oveValPosEmiHeaSz_u"
+  inputs:
+    tzmax_nz: "bms_oveTZonSetMaxNz_u"
+    tzmax_sz: "bms_oveTZonSetMaxSz_u"
+    tzmin_nz: "bms_oveTZonSetMinNz_u"
+    tzmin_sz: "bms_oveTZonSetMinSz_u"
+    tpro_coo: "bms_oveTProCoo_u"
+    tpro_hea: "bms_oveTProHea_u"
+    tsup_ahu_coo_nz: "bms_oveTSupAhuCooNz_u"
+    tsup_ahu_coo_sz: "bms_oveTSupAhuCooSz_u"
+    tsup_emi_coo_nz: "bms_oveTSupEmiCooNz_u"
+    tsup_emi_coo_sz: "bms_oveTSupEmiCooSz_u"
+    tsup_ahu_hea_nz: "bms_oveTSupAhuHeaNz_u"
+    tsup_ahu_hea_sz: "bms_oveTSupAhuHeaSz_u"
+    tsup_emi_hea_nz: "bms_oveTSupEmiHeaNz_u"
+    tsup_emi_hea_sz: "bms_oveTSupEmiHeaSz_u"
+    tsup_ahu_nz: "bms_oveTSupAhuNz_u"
+    tsup_ahu_sz: "bms_oveTSupAhuSz_u"
+    bypass_nz: "bms_oveByPassNz_u"
+    bypass_sz: "bms_oveByPassSz_u"
